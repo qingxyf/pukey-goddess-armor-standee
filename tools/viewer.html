@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>酒鬼女神的酒诡 · 三款随机立牌 3D 预览</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}body{font-family:"Microsoft YaHei UI",system-ui,sans-serif;color:#f7f3ef;background:#1c1922}
+main{height:100%;display:grid;grid-template-rows:auto 1fr auto;max-width:1280px;margin:auto}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 28px;flex-wrap:wrap}
+h1{margin:0;font-weight:600;font-size:20px}p{margin:4px 0 0;color:#c5becd;font-size:13px;line-height:1.6}
+#meta{color:#edcc7b;font-weight:600;font-size:13px}
+section{position:relative;overflow:hidden;margin:0 24px;border-radius:14px;background:radial-gradient(ellipse at 48% 41%,#514254,#302737 75%);border:1px solid #57475a}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#fallback{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#angle{font:15px ui-monospace,Consolas,monospace;min-width:48px;color:#fff;text-align:right}
+nav,label{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+button{color:#f5edf6;background:#393040;border:1px solid #58495e;border-radius:8px;padding:8px 13px;font:inherit;cursor:pointer;font-size:13px}
+button:hover{background:#59495f}button[aria-pressed=true]{background:#f4d280;color:#28232c;border-color:#f4d280}
+label{color:#c5becd;font-size:13px;flex-wrap:nowrap}input{accent-color:#f4d280;width:clamp(90px,14vw,210px)}
+nav.pill{gap:3px;background:#2a2330;padding:3px;border-radius:10px}
+nav.pill button{padding:7px 12px;border-color:transparent;background:transparent}
+nav.pill button:hover{background:#57475a}
+nav[aria-label="交互提示"] button[aria-pressed=true]{color:#27212c;background:#9adfff}
+nav[aria-label="立牌款式"] button[aria-pressed=true]{color:#27212c;background:#f4d280}
+@media(max-width:750px){header,footer{padding:10px 14px}section{margin:0 8px}#meta{display:none}h1{font-size:17px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>三款随机立牌 3D 预览 (v1.3.0)</h1><p id="tip">左右拖动旋转；可切换三款立牌（摸肚子 / 马步招手 / 握拳全身）及局后互动发光状态。</p></div>
+  <span id="meta">2 cm 板厚</span>
+</header>
+<section>
+  <canvas aria-label="可旋转的立牌模型"></canvas>
+  <img hidden id="fallback" alt="印刷贴图" src="data:image/png;base64,@@FALLBACK_PRINT@@">
+</section>
+<footer>
+  <nav class="pill" aria-label="立牌款式">
+    <button data-variant="0" aria-pressed="true">1 摸肚子</button>
+    <button data-variant="1">2 马步招手</button>
+    <button data-variant="2">3 握拳全身</button>
+  </nav>
+  <nav aria-label="视角">
+    <button data-mode="front" aria-pressed="true">正面</button>
+    <button data-mode="side">侧面</button>
+    <button data-mode="back">背面</button>
+    <button data-mode="feet">脚部</button>
+  </nav>
+  <nav class="pill" aria-label="交互提示">
+    <button data-cue="0" aria-pressed="true">平时</button>
+    <button data-cue="1">可互动</button>
+    <button data-cue="2">瞄准</button>
+  </nav>
+  <label>角度 <input type="range" min="-180" max="180" value="0" step="1" id="yaw"><output id="angle">0°</output></label>
+</footer>
+</main>
+<script>
+"use strict";
+const VARIANTS = @@VARIANTS@@;
+const canvas=document.querySelector("canvas"), fallback=document.getElementById("fallback"), meta=document.getElementById("meta");
+const gl=canvas.getContext("webgl",{alpha:true,antialias:true,preserveDrawingBuffer:true});
+
+function loadImg(b64){
+  return new Promise((res,rej)=>{
+    const im=new Image();
+    im.onload=()=>res(im);
+    im.onerror=rej;
+    im.src="data:image/png;base64,"+b64;
+  });
+}
+
+async function start(){
+  if(!gl)throw Error("WebGL unavailable");
+  const prog=gl.createProgram();
+  function shader(kind,code){
+    const s=gl.createShader(kind);
+    gl.shaderSource(s,code);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+    gl.attachShader(prog,s);
+  }
+  shader(gl.VERTEX_SHADER,`
+    attribute vec3 p,n; attribute vec2 uv;
+    uniform vec2 turn, scale; uniform float center, hscale;
+    varying vec2 coord; varying float shade;
+    void main(){
+      vec3 sp = vec3(p.x, p.y*hscale, p.z*hscale);
+      float right = dot(vec2(sp.x,-sp.y),turn.yx);
+      float forward = dot(sp.xy,turn);
+      gl_Position = vec4(right*scale.x,(sp.z-center)*scale.y,-forward/150.,1.);
+      coord=uv;
+      shade=(abs(n.x)>0.5)?1.:(0.66+0.22*max(0.,n.z)+0.1*max(0.,dot(n.xy,turn)));
+    }`);
+  shader(gl.FRAGMENT_SHADER,`
+    precision highp float; varying vec2 coord; varying float shade;
+    uniform sampler2D ink;
+    uniform int cue;
+    void main(){
+      vec3 rgb=texture2D(ink,coord).rgb;
+      if(cue==0){
+        rgb*=.62;
+      }else if(cue==1){
+        float edge=clamp((min(rgb.r,min(rgb.g,rgb.b))*255.-185.)/50.,0.,1.);
+        rgb=mix(rgb*.80,vec3(114.,219.,255.)/255.,edge);
+      }
+      gl_FragColor=vec4(rgb*shade,1.);
+    }`);
+  gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.frontFace(gl.CCW);
+
+  const gpuVariants = await Promise.all(VARIANTS.map(async v => {
+    const src=Uint8Array.from(atob(v.mesh),ch=>ch.charCodeAt(0));
+    const [nv,ni]=new Uint32Array(src.buffer,0,2);
+    const verts=new Float32Array(src.buffer,8,nv*8);
+    const indices=Uint16Array.from(new Uint32Array(src.buffer,8+nv*32,ni));
+    for(let i=0;i<nv/6;i++){
+      const k=(i+nv/6)*8;
+      verts[k+6]=verts[i*8+6];verts[k+7]=verts[i*8+7];
+    }
+    const vb=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb); gl.bufferData(gl.ARRAY_BUFFER,verts,gl.STATIC_DRAW);
+    const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    const im=await loadImg(v.print);
+    const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+    for(const side of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,side,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+    return {name:v.name,scale:v.scale,tris:v.tris,ni,vb,ib,tex};
+  }));
+
+  const locs = [["p",3,0],["n",3,12],["uv",2,24]].map(([a,l,s])=>[gl.getAttribLocation(prog,a),l,s]);
+  const u=name=>gl.getUniformLocation(prog,name);
+  const angle=document.getElementById("angle"), slider=document.getElementById("yaw");
+  let active=0, yaw=0, feet=false, drag=null, cue=0;
+
+  function draw(){
+    const gv=gpuVariants[active];
+    const dpr=Math.min(devicePixelRatio,2);
+    const w=canvas.width=Math.round(canvas.clientWidth*dpr);
+    const h=canvas.height=Math.round(canvas.clientHeight*dpr);
+    const px=feet?Math.min(w/135,h/44):Math.min(w/155,h/192);
+    gl.viewport(0,0,w,h);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gv.vb);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gv.ib);
+    for(const [loc,len,start] of locs){gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,len,gl.FLOAT,false,32,start);}
+    gl.bindTexture(gl.TEXTURE_2D,gv.tex);
+    gl.uniform1i(u("cue"),cue);
+    gl.uniform1f(u("hscale"),gv.scale);
+    gl.uniform2f(u("scale"),px*2/w,px*2/h);
+    gl.uniform1f(u("center"),feet?Math.max(17,h/(2*px)-3):87.5*gv.scale);
+    const a=yaw*Math.PI/180;
+    gl.uniform2f(u("turn"),Math.cos(a),Math.sin(a));
+    gl.drawElements(gl.TRIANGLES,gv.ni,gl.UNSIGNED_SHORT,0);
+    angle.value=Math.round(yaw)+"°"; slider.value=yaw;
+    meta.textContent=`${gv.name} · 2 cm 板厚 / ${gv.tris} 个三角面`;
+    const mode=feet?"feet":yaw===0?"front":Math.abs(yaw)===180?"back":Math.abs(yaw)===90?"side":"";
+    document.querySelectorAll("[data-variant]").forEach(b=>b.setAttribute("aria-pressed",String(active===Number(b.dataset.variant))));
+    document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(mode===b.dataset.mode)));
+    document.querySelectorAll("[data-cue]").forEach(b=>b.setAttribute("aria-pressed",String(cue===Number(b.dataset.cue))));
+  }
+  document.querySelectorAll("[data-variant]").forEach(b=>b.onclick=()=>{active=Number(b.dataset.variant);draw()});
+  document.querySelectorAll("[data-cue]").forEach(b=>b.onclick=()=>{cue=Number(b.dataset.cue);draw()});
+  document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{
+    feet=b.dataset.mode==="feet";
+    yaw=({front:0,back:180,side:90,feet:0})[b.dataset.mode]; draw();
+  });
+  slider.oninput=()=>{yaw=Number(slider.value);draw()};
+  canvas.onpointerdown=e=>{drag={start:e.clientX,yaw};canvas.setPointerCapture(e.pointerId)};
+  canvas.onpointermove=e=>{
+    if(!drag)return;
+    const d=drag.yaw+(e.clientX-drag.start)*260/canvas.clientWidth;
+    yaw=((d+540)%360)-180; draw();
+  };
+  canvas.onlostpointercapture=()=>{drag=null};
+  new ResizeObserver(draw).observe(canvas); draw();
+  document.body.dataset.ready="mesh";
+}
+start().catch(e=>{
+  console.warn(e); fallback.hidden=false; canvas.hidden=true;
+  document.getElementById("tip").textContent="当前浏览器无法显示 3D，以下为印刷贴图。";
+  document.querySelector("footer").hidden=true;
+});
+</script>
+</body></html>

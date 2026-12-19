@@ -1,0 +1,9 @@
+#pragma once
+
+#define IDR_STANDEE_TEX    201
+#define IDR_FLAT_NORMAL    202
+#define IDR_STANDEE_MESH   203
+#define IDR_STANDEE_TEX_1  204
+#define IDR_STANDEE_MESH_1 205
+#define IDR_STANDEE_TEX_2  206
+#define IDR_STANDEE_MESH_2 207

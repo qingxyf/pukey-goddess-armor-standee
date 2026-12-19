@@ -1,0 +1,14 @@
+# Build intermediates & local backups
+build/
+backup/
+*.obj
+*.res
+*.exp
+*.lib
+*.pdb
+*.log
+*.ini
+*.tmp
+*.bak
+release/使用说明.txt
+release/酒鬼女神的酒诡_立牌替换盔甲架_Mod.zip
